@@ -553,12 +553,13 @@
     <input id="inputMotorista" placeholder="Motorista…" style="width:100%;background:transparent;border:none;border-bottom:1px solid var(--border2);border-radius:0;padding:6px 4px;color:var(--text);font-size:13px;font-family:Georgia,serif;outline:none;margin-bottom:6px"/>
   </div>
   <div class="saidas-list" id="saidasList"></div>
-  <div class="saidas-footer">
+  <div class="saidas-footer" style="gap:6px">
     <button class="btn-clear-saidas" style="flex:1" onclick="limparSaidas()">Limpar</button>
-    <button onclick="compartilharSaidasPNG(this)" title="Gerar PNG" style="background:transparent;border:1px solid var(--border2);color:var(--text2);border-radius:10px;padding:13px 16px;font-size:22px;cursor:pointer;flex-shrink:0">🖼️</button>
-    <button onclick="compartilharSaidasTexto()" title="Enviar por WhatsApp" style="background:transparent;border:1px solid #25D36644;color:#25D366;border-radius:10px;padding:13px 16px;font-size:22px;cursor:pointer;flex-shrink:0">💬</button>
-    <button onclick="limparPrecosSaidas()" title="Limpar preços" style="background:transparent;border:1px solid #e0505044;color:#e05050;border-radius:10px;padding:13px 16px;font-size:16px;font-weight:bold;cursor:pointer;flex-shrink:0;font-family:Georgia,serif">R$✕</button>
-    <button onclick="abrirSaidasHistorico()" title="Histórico" style="background:transparent;border:1px solid var(--border2);color:var(--text2);border-radius:10px;padding:13px 16px;font-size:22px;cursor:pointer;flex-shrink:0">📜</button>
+    <button onclick="compartilharSaidasPNG(this)" title="Gerar PNG" style="background:transparent;border:1px solid var(--border2);color:var(--text2);border-radius:10px;padding:13px 5px;font-size:22px;cursor:pointer;flex-shrink:0">🖼️</button>
+    <button onclick="compartilharSaidasPNGPorNome(this)" title="Gerar PNG por nome, com preço" style="background:transparent;border:1px solid var(--border2);color:var(--text2);border-radius:10px;padding:13px 5px;font-size:22px;cursor:pointer;flex-shrink:0">🧾</button>
+    <button onclick="compartilharSaidasTexto()" title="Enviar por WhatsApp" style="background:transparent;border:1px solid #25D36644;color:#25D366;border-radius:10px;padding:13px 5px;font-size:22px;cursor:pointer;flex-shrink:0">💬</button>
+    <button onclick="limparPrecosSaidas()" title="Limpar preços" style="background:transparent;border:1px solid #e0505044;color:#e05050;border-radius:10px;padding:13px 5px;font-size:16px;font-weight:bold;cursor:pointer;flex-shrink:0;font-family:Georgia,serif">R$✕</button>
+    <button onclick="abrirSaidasHistorico()" title="Histórico" style="background:transparent;border:1px solid var(--border2);color:var(--text2);border-radius:10px;padding:13px 5px;font-size:22px;cursor:pointer;flex-shrink:0">📜</button>
   </div>
 </div>
 
@@ -789,7 +790,7 @@
 </script>
 
 <script>
-const VERSAO = "v36";
+const VERSAO = "v37";
 const CORES=[["#c8a96e","#8b6e3f"],["#7eb8a4","#3d7a6a"],["#e08060","#a04020"],["#9b7bb8","#6a4a8a"],["#6fa3d1","#3a6fa0"],["#d4a060","#9a6020"]];
 const TEMAS={'':'t-escuro','theme-claro':'t-claro','theme-floresta':'t-floresta','theme-noturno':'t-noturno','theme-cinza':'t-cinza'};
 let marceneiros=[],items=[],selectedId=null,tipoAtual=null,viewAtual="home",editingId=null,fabOpen=false,deleteId=null,lembretes={};
@@ -3136,6 +3137,119 @@ function compartilharSaidasPNG(btnEl) {
   _compartilharPNG(canvas, `Saidas_${m.nome.replace(/ /g,'_')}.png`, btnEl, 'Saídas');
 }
 
+// v37: segunda opção de PNG das saídas — nome da porta em cima com o total de unidades,
+// medidas embaixo ("26 de 80cm") e o valor na frente. Não mostra o nome do marceneiro.
+function _gerarCanvasSaidasPorNome(mSaidas, opts) {
+  const { hoje, motorista, total, blocos, temPrecos, totalGeralRS } = _prepararBlocosSaidas(mSaidas, opts);
+  const W = 1500, M = 54, DIR = W - M;
+  const PRETO = '#1a1610', AZUL = '#3a7bd5', VERDE = '#2a9a50', CINZA = '#888888';
+  const precoDe = it => {
+    const p = Number(saidaPrecos[_chavePrecoSaida(it.marceneiroId, it.nome, it.largura)]);
+    return p > 0 ? p : null;
+  };
+  // Com um tipo só, o subtotal seria igual ao total — então não aparece.
+  const dados = blocos.map(b => {
+    const linhas = b.itens.map(it => ({ qtd: Number(it.qtd), larg: String(it.largura), preco: precoDe(it) }));
+    const sub = linhas.reduce((s, l) => s + (l.preco ? l.qtd * l.preco : 0), 0);
+    return { nome: b.especie || "", un: b.sub, linhas, sub, mostraSub: blocos.length > 1 && sub > 0 };
+  });
+
+  const TOPO = 206, LINHA = 80;
+  let H = TOPO;
+  dados.forEach(b => { H += 80 + 17 + b.linhas.length * LINHA + (b.mostraSub ? 97 : 0) + 39; });
+  H += 90 + 80 + 44;
+
+  const canvas = document.createElement('canvas');
+  canvas.width = W; canvas.height = H;
+  const ctx = canvas.getContext('2d');
+  ctx.fillStyle = '#ffffff';
+  ctx.fillRect(0, 0, W, H);
+  ctx.textBaseline = 'alphabetic';
+  const fonte = (tam, negrito) => `${negrito ? 'bold ' : ''}${tam}px monospace`;
+  const medir = (s, tam, negrito) => { ctx.font = fonte(tam, negrito); return ctx.measureText(s).width; };
+  const txt = (s, x, y, tam, negrito, cor, alinhar) => {
+    ctx.font = fonte(tam, negrito); ctx.fillStyle = cor; ctx.textAlign = alinhar || 'left';
+    ctx.fillText(s, x, y);
+    return ctx.measureText(s).width;
+  };
+  // Diminui a letra até caber no espaço (nomes compridos)
+  const caber = (s, tam, lim) => { while (tam > 24 && medir(s, tam, true) > lim) tam--; return tam; };
+  const risco = (x1, x2, y, cor, esp) => {
+    ctx.strokeStyle = cor; ctx.lineWidth = esp;
+    ctx.beginPath(); ctx.moveTo(x1, y); ctx.lineTo(x2, y); ctx.stroke();
+  };
+
+  txt('SAÍDAS', M, 92, 56, true, PRETO);
+  txt(hoje, DIR, 92, 42, false, PRETO, 'right');
+  if (motorista) {
+    const t = `Motorista: ${motorista}`;
+    txt(t, M, 162, caber(t, 46, DIR - M), true, AZUL);
+  }
+  risco(M, DIR, TOPO, '#dddddd', 2);
+
+  // Colunas: qtd | "de" | medida | preço unitário | valor
+  const todas = dados.flatMap(b => b.linhas);
+  const maior = (f, tam, neg) => Math.max(...todas.map(l => medir(f(l), tam, neg)));
+  const QTD_R = M + Math.max(98, maior(l => String(l.qtd), 56, true));
+  const DE_X = QTD_R + 20;
+  const LARG_X = DE_X + medir('de', 42, false) + 20;
+  const CM_W = medir('cm', 36, false);
+  const PRC_R = Math.max(715, LARG_X + maior(l => l.larg, 56, true) + 5 + CM_W + 40 + maior(l => l.preco ? `x ${_fmtRS(l.preco)}` : '', 46, false));
+
+  let y = TOPO;
+  dados.forEach(b => {
+    y += 80;
+    const unW = medir(String(b.un), 50, true) + 5 + medir('un', 34, false);
+    const w = txt(b.nome, M, y, caber(b.nome, 50, DIR - M - 34 - unW), true, PRETO);
+    const w2 = txt(String(b.un), M + w + 34, y, 50, true, AZUL);
+    txt('un', M + w + 34 + w2 + 5, y, 34, false, AZUL);
+    y += 17;
+    b.linhas.forEach(l => {
+      y += LINHA;
+      txt(String(l.qtd), QTD_R, y, 56, true, PRETO, 'right');
+      txt('de', DE_X, y, 42, false, CINZA);
+      const wl = txt(l.larg, LARG_X, y, 56, true, PRETO);
+      txt('cm', LARG_X + wl + 5, y, 36, false, CINZA);
+      if (l.preco) {
+        txt(`x ${_fmtRS(l.preco)}`, PRC_R, y, 46, false, CINZA, 'right');
+        txt(`R$ ${_fmtRS(l.qtd * l.preco)}`, DIR, y, 54, true, PRETO, 'right');
+      } else if (temPrecos) {
+        txt('sem preço', DIR, y, 42, false, CINZA, 'right');
+      }
+    });
+    if (b.mostraSub) {
+      y += 29;
+      risco(DIR - 460, DIR, y, PRETO, 4);
+      y += 68;
+      txt(`subtotal R$ ${_fmtRS(b.sub)}`, DIR, y, 54, true, VERDE, 'right');
+    }
+    y += 39;
+    risco(M, DIR, y, '#dddddd', 2);
+  });
+
+  y += 90;
+  txt(`TOTAL ${total} un`, M, y, 58, true, AZUL);
+  if (temPrecos) txt(`R$ ${_fmtRS(totalGeralRS)}`, DIR, y, 66, true, VERDE, 'right');
+  txt('Estoque de portas JL', W / 2, y + 80, 38, true, '#a07840', 'center');
+  return canvas;
+}
+function compartilharSaidasPNGPorNome(btnEl) {
+  const m = getMarceneiro();
+  if (!m) return;
+  if (!_validarMotorista()) return;
+  const mSaidas = saidas.filter(s => s.marceneiroId === m.id);
+  if (!mSaidas.length) { alert("Nenhuma saída registrada."); return; }
+  const hoje = new Date().toLocaleDateString("pt-BR");
+  _compartilharPNG(_gerarCanvasSaidasPorNome(mSaidas), `Saidas_${hoje.replace(/\//g,'-')}.png`, btnEl, 'Saídas');
+}
+function reenviarSaidasHistPNGPorNome(id, btnEl) {
+  const h = saidasHistorico.find(x => _sameId(x.id, id));
+  if (!h) return;
+  const mSaidas = h.itens.map(i => ({ ...i, qtd: Number(i.qtd) }));
+  const canvas = _gerarCanvasSaidasPorNome(mSaidas, { motorista: h.motorista || "", hoje: h.data });
+  _compartilharPNG(canvas, `Saidas_${String(h.data || "").replace(/\//g,'-')}.png`, btnEl, 'Saídas');
+}
+
 // HISTÓRICO DE SAÍDAS
 function abrirSaidasHistorico() {
   const m = getMarceneiro();
@@ -3171,6 +3285,7 @@ function renderSaidasHistList() {
           <div class="saidas-hist-itens">${itensHtml}</div>
           <div class="saidas-hist-acoes">
             <button onclick="reenviarSaidasHistPNG('${h.id}', this)" title="Gerar PNG" style="background:transparent;border:1px solid var(--border2);color:var(--text2)">🖼️</button>
+            <button onclick="reenviarSaidasHistPNGPorNome('${h.id}', this)" title="Gerar PNG por nome" style="background:transparent;border:1px solid var(--border2);color:var(--text2)">🧾</button>
             <button onclick="reenviarSaidasHistTexto('${h.id}')" title="Enviar por WhatsApp" style="background:transparent;border:1px solid #25D36644;color:#25D366">💬</button>
             <button onclick="excluirSaidasHist('${h.id}')" title="Excluir" style="background:transparent;border:1px solid #e0505044;color:#e05050">🗑️</button>
           </div>

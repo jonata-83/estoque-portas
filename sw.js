@@ -1,4 +1,4 @@
-const CACHE_NAME = 'estoque-portas-v36';
+const CACHE_NAME = 'estoque-portas-v37';
 const urlsToCache = [
   '/',
   '/index.html',
